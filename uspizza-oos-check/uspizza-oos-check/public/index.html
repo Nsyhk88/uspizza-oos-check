@@ -8,6 +8,7 @@ h1,h2,.cat{font-family:Rokkitt,Georgia,serif;line-height:1.05;margin:0}h1{font-s
 :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
 header{background:var(--red);color:#fff;padding-block:24px}.f{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:14px}
 .f label{font-weight:600;font-size:15px}.f input,.f select{display:block;width:100%;height:50px;border:0;padding:0 12px;margin-top:4px;background:#fff;color:var(--ink)}
+.pick{position:relative}#names{position:absolute;z-index:5;top:100%;left:0;right:0;margin:4px 0 0;max-height:320px;overflow:auto;background:#fff;color:var(--ink);border-radius:8px;box-shadow:0 8px 28px #0005}#names li{padding:11px 14px;cursor:pointer}#names mark{background:var(--gold);color:inherit;border-radius:3px;font-weight:600}#names .none{color:var(--soft);cursor:default}#names .at,#names li:hover{background:#fdf1ee}
 .b{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}.b button{background:none;border:2px solid #fff;color:#fff;padding:0 16px;font-weight:600}.b [aria-pressed=true]{background:#fff;color:var(--red)}
 main{padding-block:24px 60px}p{margin:6px 0 12px;color:var(--soft)}ul{list-style:none;margin:0 0 30px;padding:0}li{padding:10px 0;border-bottom:1px solid var(--line)}
 .cat{font-size:21px;font-weight:700;color:var(--red);padding:20px 0 6px}.r{display:flex;gap:12px;justify-content:space-between;align-items:start}.r b{font-weight:600}
@@ -16,7 +17,7 @@ main{padding-block:24px 60px}p{margin:6px 0 12px;color:var(--soft)}ul{list-style
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.chips button{border:1px solid var(--red);background:#fff;color:var(--red);padding:0 14px;font-weight:600}.chips [aria-pressed=true]{background:var(--red);color:#fff}
 progress{width:100%;height:14px;accent-color:var(--red)}@media(max-width:560px){.f{grid-template-columns:minmax(0,1fr)}}
 </style></head><body>
-<header><div class="w"><h1>Live OOS check</h1><div class="f"><label>Outlet<select id="outlet"><option value="">Loading outlets...</option></select></label>
+<header><div class="w"><h1>Live OOS check</h1><div class="f"><div class="pick"><label for="outlet">Outlet</label><input id="outlet" type="text" role="combobox" aria-expanded="false" aria-controls="names" aria-autocomplete="list" autocomplete="off" placeholder="Loading outlets..."><ul id="names" role="listbox" aria-label="Outlets" hidden></ul></div>
 <label>Search item<input id="q" type="search" autocomplete="off" placeholder="e.g. nugget, mushroom, udang"></label></div>
 <div class="b"><button id="m-out" data-m="out">Ran out: what to close</button><button id="m-back" data-m="back">It's back: what to open</button><button id="again" hidden>Refresh from app</button><span id="when"></span></div></div></header>
 <main class="w" id="res" aria-live="polite"><p>Choose an outlet to read its menu from the app.</p></main>
@@ -27,7 +28,7 @@ const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#
 const base=s=>String(s).toLowerCase().replace(/\(.*?\)/g,' ').replace(/x[- ]?solo( pro)?|\b(pizza|regular|large|personal|bread|chicken roasted)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').map(w=>w.length>3?w.replace(/s$/,''):w).join('');
 const ALL=Object.entries(STOCK).flatMap(([g,l])=>l.map(([id,n,alt])=>({id,name:NAMES[id],alt,ready:g=='Sides'||g=='Drinks'})));
 const OPTIONAL=/add[- ]?on|finish with|refresh|sweet treat \(|packag|topping/i;
-let data=null,mode='out',chip='';
+let data=null,mode='out',chip='',sel='',outlets=[],at=0;
 async function read(url,step){const res=await fetch(url),rd=res.body.getReader(),dec=new TextDecoder();let buf='',out;
  for(;;){const {done,value}=await rd.read();buf+=dec.decode(value||new Uint8Array(),{stream:!done});const l=buf.split('\n');buf=l.pop();
   for(const x of l){const o=JSON.parse(x);if(o.error)throw Error(o.error);if(o.result)out=o.result;else step?.(o)}if(done)return out}}
@@ -61,17 +62,36 @@ function show(){
  +(empty?'<p><b>Set choices may be missing.</b> The app sent them in a way this tool can\'t read yet. Tell Claude, so it can be fixed.</p>':'')
  +(bad.length?`<p><b>Couldn't read what's inside ${bad.length} menu${bad.length==1?'':'s'}:</b> ${bad.map(i=>esc(i.name)).join(', ')}. Try Refresh.</p>`:'')}
 const stamp=()=>$('when').textContent='Read at '+new Date(data.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+', refreshes every 5 minutes';
-async function load(){const id=$('outlet').value;if(!id)return;data=null;$('again').hidden=true;$('when').textContent='';$('outlet').disabled=true;$('res').innerHTML='<p id="pt">Reading the menu from the app...</p><progress id="pg"></progress>';
+async function load(){const id=sel;if(!id)return;data=null;$('again').hidden=true;$('when').textContent='';$('outlet').disabled=true;$('res').innerHTML='<p id="pt">Reading the menu from the app...</p><progress id="pg"></progress>';
  try{data=await read('/api/menu?outlet='+encodeURIComponent(id),o=>{$('pg').max=o.all;$('pg').value=o.done;$('pt').textContent=`Reading what's inside each menu: ${o.done} of ${o.all}`});stamp();show()}
  catch(e){$('res').innerHTML=`<h2>Couldn't read the app</h2><p>${esc(e.message)}. Check your internet, then try Refresh.</p>`}
  $('again').hidden=false;$('outlet').disabled=false}
 // Reads the app again every 5 minutes while the page is on screen, without clearing what you see.
 const EVERY=5*60*1000;let quiet=false;
-async function auto(){const id=$('outlet').value;if(quiet||!data||!id||document.hidden||$('outlet').disabled||Date.now()-new Date(data.at)<EVERY)return;quiet=true;
- try{const d=await read('/api/menu?outlet='+encodeURIComponent(id));if(data&&$('outlet').value==id&&!$('outlet').disabled){data=d;stamp();show()}}catch{if(data){stamp();$('when').textContent+=' (last try failed)'}}quiet=false}
+async function auto(){const id=sel;if(quiet||!data||!id||document.hidden||$('outlet').disabled||Date.now()-new Date(data.at)<EVERY)return;quiet=true;
+ try{const d=await read('/api/menu?outlet='+encodeURIComponent(id));if(data&&sel==id&&!$('outlet').disabled){data=d;stamp();show()}}catch{if(data){stamp();$('when').textContent+=' (last try failed)'}}quiet=false}
 setInterval(auto,60000);document.addEventListener('visibilitychange',auto);
 document.addEventListener('click',e=>{const m=e.target.dataset?.m,c=e.target.dataset?.c;if(m){mode=m;show()}else if(c){chip=chip==c?'':c;show()}else if(e.target.id=='again')load()});
-$('q').addEventListener('input',()=>{chip='';show()});$('outlet').addEventListener('change',load);show();
-read('/api/outlets').then(l=>$('outlet').innerHTML='<option value="">Choose outlet</option>'+l.map(o=>`<option value="${esc(o.id)}">${esc(o.name.replace(/^us pizza\s*-\s*/i,''))}</option>`).join('')).catch(e=>{$('outlet').innerHTML='<option value="">Could not load</option>';$('res').innerHTML=`<h2>Couldn't read the app</h2><p>${esc(e.message)}. Check your internet, then reload this page.</p>`});
+$('q').addEventListener('input',()=>{chip='';show()});show();
+// Outlet box: type part of the name, or a short name.
+const SHORT={bm:'bukit mertajam',btho:'bandar tun hussein onn',landmark:'tanjung tokong',austin:'mount austin','mt austin':'mount austin','s ampat':'simpang ampat','sg petani':'sungai petani'};
+const tidy=t=>t.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim(),box=$('outlet'),names=$('names');
+// The full list always stays. Typing highlights the matching names and scrolls to the first one.
+const typed=()=>{const cur=outlets.find(o=>o.id==sel);return cur&&box.value==cur.name?'':tidy(box.value)};
+const isHit=(o,q)=>{const n=tidy(o.name),has=x=>x.split(' ').every(w=>n.includes(w));return !!q&&(has(q)||(SHORT[q]?has(SHORT[q]):n.replace(/ /g,'').includes(q.replace(/ /g,''))))};
+const hits=()=>{const q=typed();return outlets.map((o,i)=>isHit(o,q)?i:-1).filter(i=>i>=0)};
+const paint=(name,q)=>{const words=q.split(' ').filter(Boolean).map(w=>[...w].join('[^a-z0-9]*')),re=new RegExp('('+words.join('|')+')','ig');
+ return words.length&&re.test(name)?name.split(re).map((p,i)=>i%2?`<mark>${esc(p)}</mark>`:esc(p)).join(''):`<mark>${esc(name)}</mark>`};
+function open(){const q=typed(),h=hits();names.innerHTML=(q&&!h.length?'<li class="none">No outlet with that name</li>':'')+outlets.map((o,i)=>`<li role="option" id="n${i}" data-o="${esc(o.id)}" aria-selected="${i==at}" class="${i==at?'at':''}">${h.includes(i)?paint(o.name,q):esc(o.name)}</li>`).join('');
+ names.hidden=false;box.setAttribute('aria-expanded','true');const l=$('n'+at);l?box.setAttribute('aria-activedescendant','n'+at):box.removeAttribute('aria-activedescendant');names.scrollTop=l?Math.max(0,l.offsetTop-60):0}
+const first=()=>{const h=hits();at=typed()?h.length?h[0]:-1:outlets.findIndex(o=>o.id==sel)};
+function shut(){names.hidden=true;box.setAttribute('aria-expanded','false');box.removeAttribute('aria-activedescendant');box.value=outlets.find(o=>o.id==sel)?.name||''}
+function choose(id){const same=id==sel;sel=id;shut();if(!same||!data)load()}
+box.addEventListener('focus',()=>{if(outlets.length){box.select();first();open()}});box.addEventListener('click',()=>{if(outlets.length&&names.hidden){first();open()}});
+box.addEventListener('input',()=>{first();if(outlets.length)open()});box.addEventListener('blur',()=>{if(!names.hidden)shut()});
+box.addEventListener('keydown',e=>{const h=hits(),l=typed()&&h.length?h:outlets.map((o,i)=>i);if(e.key=='ArrowDown'||e.key=='ArrowUp'){e.preventDefault();if(names.hidden)return open();const p=l.indexOf(at);at=l[p<0?0:(p+(e.key=='ArrowDown'?1:-1)+l.length)%l.length];open()}
+ else if(e.key=='Enter'&&!names.hidden&&outlets[at]){e.preventDefault();choose(outlets[at].id)}else if(e.key=='Escape')shut()});
+names.addEventListener('mousedown',e=>e.preventDefault());names.addEventListener('click',e=>{const o=e.target.closest('[data-o]');if(o)choose(o.dataset.o)});
+read('/api/outlets').then(l=>{outlets=l.map(o=>({id:o.id,name:o.name.replace(/^us pizza\s*-\s*/i,'')}));box.placeholder=outlets.length?'Type or choose, e.g. SS15':'No outlets found';if(document.activeElement==box){first();open()}}).catch(e=>{box.placeholder='Could not load';$('res').innerHTML=`<h2>Couldn't read the app</h2><p>${esc(e.message)}. Check your internet, then reload this page.</p>`});
 }
 </script></body></html>
