@@ -1,0 +1,6 @@
+{
+  "name": "uspizza-oos-check",
+  "private": true,
+  "scripts": { "start": "node start.js" },
+  "engines": { "node": ">=20" }
+}

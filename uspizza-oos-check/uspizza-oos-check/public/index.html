@@ -1,0 +1,77 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Live OOS check</title><meta name="robots" content="noindex"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rokkitt:wght@700;800&family=Work+Sans:wght@400;600&display=swap">
+<style>
+:root{--red:#c4122f;--ink:#23110f;--soft:#6b5450;--line:#e6d6d2;--gold:#ffc93c}
+*{box-sizing:border-box;min-width:0}body{margin:0;color:var(--ink);background:#fff;font:16px/1.5 "Work Sans",system-ui,sans-serif}
+h1,h2,.cat{font-family:Rokkitt,Georgia,serif;line-height:1.05;margin:0}h1{font-size:40px;font-weight:800}h2{font-size:27px}
+.w{max-width:900px;margin:auto;padding-inline:max(16px,3vw)}button,input,select{font:inherit;min-height:44px;border-radius:8px}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+header{background:var(--red);color:#fff;padding-block:24px}.f{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:14px}
+.f label{font-weight:600;font-size:15px}.f input,.f select{display:block;width:100%;height:50px;border:0;padding:0 12px;margin-top:4px;background:#fff;color:var(--ink)}
+.b{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}.b button{background:none;border:2px solid #fff;color:#fff;padding:0 16px;font-weight:600}.b [aria-pressed=true]{background:#fff;color:var(--red)}
+main{padding-block:24px 60px}p{margin:6px 0 12px;color:var(--soft)}ul{list-style:none;margin:0 0 30px;padding:0}li{padding:10px 0;border-bottom:1px solid var(--line)}
+.cat{font-size:21px;font-weight:700;color:var(--red);padding:20px 0 6px}.r{display:flex;gap:12px;justify-content:space-between;align-items:start}.r b{font-weight:600}
+.s{flex:none;font-size:14px;font-weight:600;border-radius:5px;padding:1px 9px;border:1px solid var(--line)}.s.on{background:var(--gold);border-color:var(--gold)}
+.o{font-size:14px;color:var(--soft);padding:4px 0 0 14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.chips button{border:1px solid var(--red);background:#fff;color:var(--red);padding:0 14px;font-weight:600}.chips [aria-pressed=true]{background:var(--red);color:#fff}
+progress{width:100%;height:14px;accent-color:var(--red)}@media(max-width:560px){.f{grid-template-columns:minmax(0,1fr)}}
+</style></head><body>
+<header><div class="w"><h1>Live OOS check</h1><div class="f"><label>Outlet<select id="outlet"><option value="">Loading outlets...</option></select></label>
+<label>Search item<input id="q" type="search" autocomplete="off" placeholder="e.g. nugget, mushroom, udang"></label></div>
+<div class="b"><button id="m-out" data-m="out">Ran out: what to close</button><button id="m-back" data-m="back">It's back: what to open</button><button id="again" hidden>Refresh from app</button><span id="when"></span></div></div></header>
+<main class="w" id="res" aria-live="polite"><p>Choose an outlet to read its menu from the app.</p></main>
+<script src="ingredients.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';'),{STOCK,MENUS,NAMES}=DATA;
+const base=s=>String(s).toLowerCase().replace(/\(.*?\)/g,' ').replace(/x[- ]?solo( pro)?|\b(pizza|regular|large|personal|bread|chicken roasted)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim().split(' ').map(w=>w.length>3?w.replace(/s$/,''):w).join('');
+const ALL=Object.entries(STOCK).flatMap(([g,l])=>l.map(([id,n,alt])=>({id,name:NAMES[id],alt,ready:g=='Sides'||g=='Drinks'})));
+const OPTIONAL=/add[- ]?on|finish with|refresh|sweet treat \(|packag|topping/i;
+let data=null,mode='out',chip='';
+async function read(url,step){const res=await fetch(url),rd=res.body.getReader(),dec=new TextDecoder();let buf='',out;
+ for(;;){const {done,value}=await rd.read();buf+=dec.decode(value||new Uint8Array(),{stream:!done});const l=buf.split('\n');buf=l.pop();
+  for(const x of l){const o=JSON.parse(x);if(o.error)throw Error(o.error);if(o.result)out=o.result;else step?.(o)}if(done)return out}}
+// Which names in the app does this search cover?
+function matcher(){const q=$('q').value.trim().toLowerCase(),hits=ALL.filter(s=>(s.name+' '+s.alt).toLowerCase().includes(q));
+ const use=hits.filter(s=>!chip||s.id==chip),ids=new Set(use.map(s=>s.id)),made=new Set(MENUS.filter(m=>m.need.some(i=>ids.has(i))).map(m=>base(m.name)));
+ const own=use.map(s=>[base(s.name),s.ready]),top=use.map(s=>base(s.name)),maybe=new Set(MENUS.filter(m=>m.ask.some(i=>ids.has(i))).map(m=>base(m.name)));
+ const test=n=>{const b=base(n);return !!b&&((!chip||hits.length<2)&&n.toLowerCase().includes(q)||made.has(b)||own.some(([x,r])=>b==x||r&&b.includes(x))||/topping|extra/i.test(n)&&top.some(x=>b.includes(x)))};
+ return{hits,test,maybe:n=>maybe.has(base(n))}}
+function show(){
+ for(const b of document.querySelectorAll('[data-m]'))b.setAttribute('aria-pressed',b.dataset.m==mode);
+ if(!data)return;const q=$('q').value.trim();
+ if(!q){$('res').innerHTML=`<h2>${data.items.length} menus read</h2><p>${data.items.filter(i=>i.off).length} are off right now. Search an item to see where it is.</p>`;return}
+ const empty=data.items.some(i=>/buddy set|makan besar|lover.*set/i.test(i.name)&&!i.failed&&!i.choices.length);
+ const {hits,test,maybe}=matcher(),out=mode=='out',rows=[];
+ for(const it of data.items){const self=test(it.name),ch=it.choices.filter(c=>test(c.name)),g={};for(const c of ch)(g[c.group]??=[]).push(c);
+  const dead=!self&&Object.entries(g).some(([k,v])=>!OPTIONAL.test(k)&&it.choices.filter(c=>c.group==k).every(c=>v.includes(c)||c.off));
+  const whole=self||dead;if(!whole&&!ch.length&&!maybe(it.name))continue;
+  const parts=ch.filter(c=>base(c.name)!=base(it.name));
+  const todo=whole?it.off!=out:parts.some(c=>c.off!=out);
+  rows.push({it,whole,parts,maybe:!whole&&!ch.length,todo:(whole||parts.length)&&(out?!it.off&&todo:todo||parts.some(c=>c.off))})}
+ const badge=(off,t)=>`<span class="s ${off?'':'on'}">${off?'Off':'On'}</span>`;
+ const row=r=>{const gr={};for(const c of r.parts)(gr[c.group]??=[]).push(c);
+  const note=r.maybe?'Check with the kitchen, it may use this':r.whole?(out?(r.it.off?'Already closed':'Close this menu'):(r.it.off?'Open this menu':'Already open')):out?(r.it.off?'This set is off now. Its choices:':'Keep open, switch off only:'):'Choices inside:';
+  return `<li><div class="r"><span><b>${esc(r.it.name)}</b><br><span class="o" style="padding:0">${note}</span></span>${badge(r.it.off)}</div>${(!r.whole||!out)?Object.entries(gr).map(([k,v])=>`<div class="o">${esc(k)}: ${v.map(c=>`${esc(c.name)} ${badge(c.off)}`).join(' ')}</div>`).join(''):''}</li>`};
+ const list=l=>{const by={};for(const r of l)for(const t of r.it.tabs.length?[r.it.tabs[0]]:['Other'])(by[t]??=[]).push(r);
+  return '<ul>'+[...data.tabs,'Other'].filter(t=>by[t]).map(t=>`<li class="cat">${esc(t)}</li>`+by[t].map(row).join('')).join('')+'</ul>'};
+ const todo=rows.filter(r=>r.todo),rest=rows.filter(r=>!r.todo&&!r.maybe),may=rows.filter(r=>r.maybe),bad=data.items.filter(i=>i.failed);
+ $('res').innerHTML=(hits.length>1?`<p>Which one exactly?</p><div class="chips">${hits.map(s=>`<button data-c="${s.id}" aria-pressed="${s.id==chip}">${esc(s.name)}</button>`).join('')}</div>`:'')
+ +(rows.length?`<h2>${todo.length} still to ${out?'close':'open'}</h2><p>${out?'These still show the item in the app.':'These are off in the app. Check that nothing else in the menu has run out before you open it.'}</p>${todo.length?list(todo):''}`+(rest.length?`<h2>${rest.length} already ${out?'closed':'open'}</h2>${list(rest)}`:'')+(may.length?`<h2>Check with the kitchen</h2>${list(may)}`:''):'<h2>Not found in this outlet\'s menu</h2><p>Try a shorter word.</p>')
+ +(empty?'<p><b>Set choices may be missing.</b> The app sent them in a way this tool can\'t read yet. Tell Claude, so it can be fixed.</p>':'')
+ +(bad.length?`<p><b>Couldn't read what's inside ${bad.length} menu${bad.length==1?'':'s'}:</b> ${bad.map(i=>esc(i.name)).join(', ')}. Try Refresh.</p>`:'')}
+const stamp=()=>$('when').textContent='Read at '+new Date(data.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+', refreshes every 5 minutes';
+async function load(){const id=$('outlet').value;if(!id)return;data=null;$('again').hidden=true;$('when').textContent='';$('outlet').disabled=true;$('res').innerHTML='<p id="pt">Reading the menu from the app...</p><progress id="pg"></progress>';
+ try{data=await read('/api/menu?outlet='+encodeURIComponent(id),o=>{$('pg').max=o.all;$('pg').value=o.done;$('pt').textContent=`Reading what's inside each menu: ${o.done} of ${o.all}`});stamp();show()}
+ catch(e){$('res').innerHTML=`<h2>Couldn't read the app</h2><p>${esc(e.message)}. Check your internet, then try Refresh.</p>`}
+ $('again').hidden=false;$('outlet').disabled=false}
+// Reads the app again every 5 minutes while the page is on screen, without clearing what you see.
+const EVERY=5*60*1000;let quiet=false;
+async function auto(){const id=$('outlet').value;if(quiet||!data||!id||document.hidden||$('outlet').disabled||Date.now()-new Date(data.at)<EVERY)return;quiet=true;
+ try{const d=await read('/api/menu?outlet='+encodeURIComponent(id));if(data&&$('outlet').value==id&&!$('outlet').disabled){data=d;stamp();show()}}catch{if(data){stamp();$('when').textContent+=' (last try failed)'}}quiet=false}
+setInterval(auto,60000);document.addEventListener('visibilitychange',auto);
+document.addEventListener('click',e=>{const m=e.target.dataset?.m,c=e.target.dataset?.c;if(m){mode=m;show()}else if(c){chip=chip==c?'':c;show()}else if(e.target.id=='again')load()});
+$('q').addEventListener('input',()=>{chip='';show()});$('outlet').addEventListener('change',load);show();
+read('/api/outlets').then(l=>$('outlet').innerHTML='<option value="">Choose outlet</option>'+l.map(o=>`<option value="${esc(o.id)}">${esc(o.name.replace(/^us pizza\s*-\s*/i,''))}</option>`).join('')).catch(e=>{$('outlet').innerHTML='<option value="">Could not load</option>';$('res').innerHTML=`<h2>Couldn't read the app</h2><p>${esc(e.message)}. Check your internet, then reload this page.</p>`});
+}
+</script></body></html>
